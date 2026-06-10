@@ -566,6 +566,15 @@ describe('Recovered Codex bundle RED contract', () => {
     expect(packageJson.scripts?.['make:linux:x64:ci']).toBe(
       'electron-forge make --platform linux --arch x64 --skip-package',
     );
+    expect(packageJson.scripts?.['make:linux:x64:deb:ci']).toBe(
+      'electron-forge make --platform linux --arch x64 --targets deb --skip-package',
+    );
+    expect(packageJson.scripts?.['make:linux:x64:rpm:ci']).toBe(
+      'electron-forge make --platform linux --arch x64 --targets rpm --skip-package',
+    );
+    expect(packageJson.scripts?.['make:linux:x64:appimage:ci']).toBe(
+      'electron-forge make --platform linux --arch x64 --targets AppImage --skip-package',
+    );
     expect(packageJson.scripts?.['make:linux:arm64:deb:ci']).toBe(
       'CODEX_LINUX_HELPER_ARCH=linux-arm64 electron-forge make --platform linux --arch arm64 --targets deb --skip-package',
     );

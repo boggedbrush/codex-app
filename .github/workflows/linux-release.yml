@@ -10,28 +10,8 @@ permissions:
   contents: write
 
 jobs:
-  validate-linux:
+  build-linux-x64:
     runs-on: ubuntu-22.04
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup desktop dependencies
-        uses: ./.github/actions/setup-desktop
-
-      - name: Test Linux contracts
-        working-directory: desktop
-        run: |
-          set -euo pipefail
-          started_at="$(date +%s)"
-          npm run test:linux:ci
-          finished_at="$(date +%s)"
-          echo "test:linux:ci completed in $((finished_at - started_at))s"
-
-  package-linux-x64:
-    runs-on: ubuntu-22.04
-    needs: validate-linux
 
     steps:
       - name: Checkout
@@ -53,6 +33,15 @@ jobs:
           file desktop/resources/bin/linux-x64/codex
           file desktop/resources/bin/linux-x64/rg
 
+      - name: Test Linux contracts
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run test:linux:ci
+          finished_at="$(date +%s)"
+          echo "test:linux:ci completed in $((finished_at - started_at))s"
+
       - name: Rebuild Linux x64 native modules
         working-directory: desktop
         run: |
@@ -71,54 +60,32 @@ jobs:
           finished_at="$(date +%s)"
           echo "package linux x64 completed in $((finished_at - started_at))s"
 
-      - name: Archive Linux x64 package
-        run: |
-          set -euo pipefail
-          started_at="$(date +%s)"
-          tar -C desktop/out -czf desktop/out/codex-linux-x64-package.tgz Codex-linux-x64
-          finished_at="$(date +%s)"
-          echo "archive linux x64 package completed in $((finished_at - started_at))s"
-
-      - name: Upload Linux x64 package artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: codex-internal-linux-x64-package
-          path: desktop/out/codex-linux-x64-package.tgz
-          if-no-files-found: error
-
-  make-linux-x64:
-    runs-on: ubuntu-22.04
-    needs: package-linux-x64
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup desktop dependencies
-        uses: ./.github/actions/setup-desktop
-
-      - name: Download Linux x64 package artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: codex-internal-linux-x64-package
-          path: desktop/out/package-artifacts
-
-      - name: Restore Linux x64 package
-        run: |
-          set -euo pipefail
-          started_at="$(date +%s)"
-          tar -C desktop/out -xzf desktop/out/package-artifacts/codex-linux-x64-package.tgz
-          finished_at="$(date +%s)"
-          echo "restore linux x64 package completed in $((finished_at - started_at))s"
-
-      - name: Make Linux x64 installers (.deb + .rpm + AppImage)
+      - name: Make Linux x64 deb
         working-directory: desktop
         run: |
           set -euo pipefail
           started_at="$(date +%s)"
-          npm run make:linux:x64:ci
+          npm run make:linux:x64:deb:ci
           finished_at="$(date +%s)"
-          echo "make linux x64 installers completed in $((finished_at - started_at))s"
+          echo "make linux x64 deb completed in $((finished_at - started_at))s"
+
+      - name: Make Linux x64 rpm
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run make:linux:x64:rpm:ci
+          finished_at="$(date +%s)"
+          echo "make linux x64 rpm completed in $((finished_at - started_at))s"
+
+      - name: Make Linux x64 AppImage
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run make:linux:x64:appimage:ci
+          finished_at="$(date +%s)"
+          echo "make linux x64 AppImage completed in $((finished_at - started_at))s"
 
       - name: Normalize public artifact names and include release note
         run: |
@@ -162,7 +129,6 @@ jobs:
 
   package-linux-arm64-deb:
     runs-on: ubuntu-22.04-arm
-    needs: validate-linux
 
     steps:
       - name: Checkout
@@ -251,7 +217,7 @@ jobs:
   publish-release:
     runs-on: ubuntu-22.04
     needs:
-      - make-linux-x64
+      - build-linux-x64
       - package-linux-arm64-deb
     if: startsWith(github.ref, 'refs/tags/')
 

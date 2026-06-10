@@ -33,6 +33,9 @@ describe('Codex package staging RED contract', () => {
       'package:linux:x64:ci',
       'package:linux:arm64:ci',
       'make:linux:x64:ci',
+      'make:linux:x64:deb:ci',
+      'make:linux:x64:rpm:ci',
+      'make:linux:x64:appimage:ci',
       'make:linux:arm64:deb:ci',
     ];
     const scriptPaths = new Set<string>();
@@ -171,20 +174,26 @@ describe('Codex package staging RED contract', () => {
     const hydrateActionSource = readDesktopFile('../.github/actions/hydrate-linux-helpers/action.yml');
 
     expect(workflowSource).not.toContain('lfs: true');
-    expect(workflowSource).toContain('validate-linux:');
-    expect(workflowSource).toContain('package-linux-x64:');
-    expect(workflowSource).toContain('make-linux-x64:');
+    expect(workflowSource).toContain('build-linux-x64:');
+    expect(workflowSource).not.toContain('validate-linux:');
+    expect(workflowSource).not.toContain('package-linux-x64:');
+    expect(workflowSource).not.toContain('make-linux-x64:');
     expect(workflowSource).toContain('package-linux-arm64-deb:');
     expect(workflowSource).toContain('publish-release:');
     expect(workflowSource).toContain('uses: ./.github/actions/setup-desktop');
     expect(workflowSource).toContain('uses: ./.github/actions/hydrate-linux-helpers');
     expect(workflowSource).toContain('npm run test:linux:ci');
     expect(workflowSource).toContain('npm run package:linux:x64:ci');
-    expect(workflowSource).toContain('npm run make:linux:x64:ci');
+    expect(workflowSource).toContain('npm run make:linux:x64:deb:ci');
+    expect(workflowSource).toContain('npm run make:linux:x64:rpm:ci');
+    expect(workflowSource).toContain('npm run make:linux:x64:appimage:ci');
+    expect(workflowSource).toContain('make linux x64 deb completed');
+    expect(workflowSource).toContain('make linux x64 rpm completed');
+    expect(workflowSource).toContain('make linux x64 AppImage completed');
     expect(workflowSource).toContain('npm run package:linux:arm64:ci');
     expect(workflowSource).toContain('npm run make:linux:arm64:deb:ci');
-    expect(workflowSource).toContain('codex-internal-linux-x64-package');
-    expect(workflowSource).toContain('tar -C desktop/out -czf desktop/out/codex-linux-x64-package.tgz Codex-linux-x64');
+    expect(workflowSource).not.toContain('codex-internal-linux-x64-package');
+    expect(workflowSource).not.toContain('codex-linux-x64-package.tgz');
     expect(workflowSource).toContain('pattern: codex-app-linux-*');
     expect(workflowSource).toContain('merge-multiple: true');
     expect(workflowSource).toContain('Hydrate Linux codex helpers');
