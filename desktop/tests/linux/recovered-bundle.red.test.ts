@@ -557,6 +557,18 @@ describe('Recovered Codex bundle RED contract', () => {
     expect(packageJson.scripts?.['make:linux:arm64:deb']).toBe(
       'npm run rebuild:natives && CODEX_LINUX_HELPER_ARCH=linux-arm64 electron-forge make --platform linux --arch arm64 --targets deb',
     );
+    expect(packageJson.scripts?.['package:linux:x64:ci']).toBe(
+      'electron-forge package --platform linux --arch x64',
+    );
+    expect(packageJson.scripts?.['package:linux:arm64:ci']).toBe(
+      'CODEX_LINUX_HELPER_ARCH=linux-arm64 electron-forge package --platform linux --arch arm64',
+    );
+    expect(packageJson.scripts?.['make:linux:x64:ci']).toBe(
+      'electron-forge make --platform linux --arch x64 --skip-package',
+    );
+    expect(packageJson.scripts?.['make:linux:arm64:deb:ci']).toBe(
+      'CODEX_LINUX_HELPER_ARCH=linux-arm64 electron-forge make --platform linux --arch arm64 --targets deb --skip-package',
+    );
     expect(stagingScript).toContain(
       "import { buildCodexLinuxRuntime } from './build-codex-linux-runtime.mjs';",
     );

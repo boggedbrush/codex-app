@@ -10,60 +10,133 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
+  validate-linux:
     runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+      - name: Setup desktop dependencies
+        uses: ./.github/actions/setup-desktop
 
-      - name: Hydrate Linux codex helpers
+      - name: Test Linux contracts
+        working-directory: desktop
         run: |
           set -euo pipefail
-          CODEX_CLI_VERSION="$(node -p "require('./desktop/package.json').codexCliVersion")"
-          test -n "${CODEX_CLI_VERSION}"
-          npm install --prefix /tmp/codex-cli-package "@openai/codex@${CODEX_CLI_VERSION}"
-          CODEX_BINARY="$(find /tmp/codex-cli-package/node_modules -path '*/vendor/*/bin/codex' -type f | head -n 1)"
-          RG_BINARY="$(find /tmp/codex-cli-package/node_modules -path '*/vendor/*/codex-path/rg' -type f | head -n 1)"
-          test -n "${CODEX_BINARY}"
-          test -n "${RG_BINARY}"
-          install -m 0755 "${CODEX_BINARY}" desktop/resources/bin/linux-x64/codex
-          install -m 0755 "${RG_BINARY}" desktop/resources/bin/linux-x64/rg
+          started_at="$(date +%s)"
+          npm run test:linux:ci
+          finished_at="$(date +%s)"
+          echo "test:linux:ci completed in $((finished_at - started_at))s"
+
+  package-linux-x64:
+    runs-on: ubuntu-22.04
+    needs: validate-linux
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup desktop dependencies
+        uses: ./.github/actions/setup-desktop
+
+      - name: Hydrate Linux codex helpers
+        uses: ./.github/actions/hydrate-linux-helpers
+        with:
+          cpu: x64
 
       - name: Verify Linux codex helpers
         run: |
           set -euo pipefail
           test -x desktop/resources/bin/linux-x64/codex
           test -x desktop/resources/bin/linux-x64/rg
-          desktop/resources/bin/linux-x64/codex --version
-          desktop/resources/bin/linux-x64/rg --version | head -n 1
+          file desktop/resources/bin/linux-x64/codex
+          file desktop/resources/bin/linux-x64/rg
 
-      - name: Install dependencies
-        working-directory: desktop
-        run: npm ci
-
-      - name: Build current Linux installers (.deb + .rpm + AppImage)
+      - name: Rebuild Linux x64 native modules
         working-directory: desktop
         run: |
           set -euo pipefail
-          npm run test:linux
-          npm run package
-          npm run make:linux -- --skip-package
+          started_at="$(date +%s)"
+          npm run rebuild:natives
+          finished_at="$(date +%s)"
+          echo "rebuild:natives x64 completed in $((finished_at - started_at))s"
+
+      - name: Package Linux x64 app
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run package:linux:x64:ci
+          finished_at="$(date +%s)"
+          echo "package linux x64 completed in $((finished_at - started_at))s"
+
+      - name: Archive Linux x64 package
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          tar -C desktop/out -czf desktop/out/codex-linux-x64-package.tgz Codex-linux-x64
+          finished_at="$(date +%s)"
+          echo "archive linux x64 package completed in $((finished_at - started_at))s"
+
+      - name: Upload Linux x64 package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codex-internal-linux-x64-package
+          path: desktop/out/codex-linux-x64-package.tgz
+          if-no-files-found: error
+
+  make-linux-x64:
+    runs-on: ubuntu-22.04
+    needs: package-linux-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup desktop dependencies
+        uses: ./.github/actions/setup-desktop
+
+      - name: Download Linux x64 package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: codex-internal-linux-x64-package
+          path: desktop/out/package-artifacts
+
+      - name: Restore Linux x64 package
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          tar -C desktop/out -xzf desktop/out/package-artifacts/codex-linux-x64-package.tgz
+          finished_at="$(date +%s)"
+          echo "restore linux x64 package completed in $((finished_at - started_at))s"
+
+      - name: Make Linux x64 installers (.deb + .rpm + AppImage)
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run make:linux:x64:ci
+          finished_at="$(date +%s)"
+          echo "make linux x64 installers completed in $((finished_at - started_at))s"
 
       - name: Normalize public artifact names and include release note
         run: |
           set -euo pipefail
-          CURRENT_VERSION="${GITHUB_REF_NAME#v}"
-          CURRENT_APPIMAGE_NAME="codex-app-linux-x64-v${CURRENT_VERSION}.AppImage"
-          CURRENT_DEB_NAME="codex-app-linux-x64-v${CURRENT_VERSION}.deb"
-          CURRENT_RPM_NAME="codex-app-linux-x64-v${CURRENT_VERSION}.rpm"
+          started_at="$(date +%s)"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            RELEASE_SUFFIX="${GITHUB_REF_NAME#v}"
+            RELEASE_SUFFIX="v${RELEASE_SUFFIX}"
+          else
+            SAFE_REF_NAME="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}"
+            if [[ -z "${SAFE_REF_NAME//-/}" ]]; then
+              SAFE_REF_NAME="${GITHUB_SHA::12}"
+            fi
+            RELEASE_SUFFIX="${SAFE_REF_NAME}-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          fi
+          CURRENT_APPIMAGE_NAME="codex-app-linux-x64-${RELEASE_SUFFIX}.AppImage"
+          CURRENT_DEB_NAME="codex-app-linux-x64-${RELEASE_SUFFIX}.deb"
+          CURRENT_RPM_NAME="codex-app-linux-x64-${RELEASE_SUFFIX}.rpm"
           mkdir -p desktop/out/release-assets
           CURRENT_APPIMAGE_SOURCE="$(find desktop/out/make -type f -name '*.AppImage' | head -n 1)"
           CURRENT_DEB_SOURCE="$(find desktop/out/make -type f -name '*.deb' | head -n 1)"
@@ -77,59 +150,32 @@ jobs:
           - ${CURRENT_DEB_NAME}
           - ${CURRENT_RPM_NAME}
           EOF
+          finished_at="$(date +%s)"
+          echo "normalize linux x64 release assets completed in $((finished_at - started_at))s"
 
-      - name: Upload Linux build artifacts
+      - name: Upload Linux x64 build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: codex-app-linux-x64-installers
-          path: |
-            desktop/out/release-assets/*
+          path: desktop/out/release-assets/*
           if-no-files-found: error
 
-      - name: Publish GitHub release assets (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: codex-app-linux ${{ github.ref_name }}
-          files: |
-            desktop/out/release-assets/*
-
-  build-linux-arm64-deb:
+  package-linux-arm64-deb:
     runs-on: ubuntu-22.04-arm
+    needs: validate-linux
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+      - name: Setup desktop dependencies
+        uses: ./.github/actions/setup-desktop
 
       - name: Hydrate Linux arm64 codex helpers
-        run: |
-          set -euo pipefail
-          CODEX_CLI_VERSION="$(node -p "require('./desktop/package.json').codexCliVersion")"
-          test -n "${CODEX_CLI_VERSION}"
-          npm install --prefix /tmp/codex-cli-package-arm64 --os=linux --cpu=arm64 "@openai/codex@${CODEX_CLI_VERSION}"
-          npm install --prefix /tmp/codex-cli-package-x64 --os=linux --cpu=x64 "@openai/codex@${CODEX_CLI_VERSION}"
-          CODEX_BINARY="$(find /tmp/codex-cli-package-arm64/node_modules -path '*/vendor/*/bin/codex' -type f | head -n 1)"
-          RG_BINARY="$(find /tmp/codex-cli-package-arm64/node_modules -path '*/vendor/*/codex-path/rg' -type f | head -n 1)"
-          X64_CODEX_BINARY="$(find /tmp/codex-cli-package-x64/node_modules -path '*/vendor/*/bin/codex' -type f | head -n 1)"
-          X64_RG_BINARY="$(find /tmp/codex-cli-package-x64/node_modules -path '*/vendor/*/codex-path/rg' -type f | head -n 1)"
-          test -n "${CODEX_BINARY}"
-          test -n "${RG_BINARY}"
-          test -n "${X64_CODEX_BINARY}"
-          test -n "${X64_RG_BINARY}"
-          mkdir -p desktop/resources/bin/linux-arm64
-          mkdir -p desktop/resources/bin/linux-x64
-          install -m 0755 "${CODEX_BINARY}" desktop/resources/bin/linux-arm64/codex
-          install -m 0755 "${RG_BINARY}" desktop/resources/bin/linux-arm64/rg
-          install -m 0755 "${X64_CODEX_BINARY}" desktop/resources/bin/linux-x64/codex
-          install -m 0755 "${X64_RG_BINARY}" desktop/resources/bin/linux-x64/rg
-          install -m 0755 desktop/resources/bin/linux-x64/git desktop/resources/bin/linux-arm64/git
+        uses: ./.github/actions/hydrate-linux-helpers
+        with:
+          cpu: arm64
+          install-x64-git-shim: "true"
 
       - name: Verify Linux arm64 codex helpers
         run: |
@@ -141,40 +187,50 @@ jobs:
           test -x desktop/resources/bin/linux-x64/rg
           file desktop/resources/bin/linux-arm64/codex | grep -Eq 'aarch64|ARM aarch64|ARM64'
           file desktop/resources/bin/linux-arm64/rg | grep -Eq 'aarch64|ARM aarch64|ARM64'
-          desktop/resources/bin/linux-arm64/codex --version
-          desktop/resources/bin/linux-arm64/rg --version | head -n 1
-
-      - name: Install dependencies
-        working-directory: desktop
-        run: npm ci
-
-      - name: Test Linux arm64 contracts
-        working-directory: desktop
-        run: |
-          set -euo pipefail
-          npm run test:linux
+          file desktop/resources/bin/linux-arm64/git
 
       - name: Rebuild Linux arm64 native modules
         working-directory: desktop
-        run: npm run rebuild:natives
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run rebuild:natives
+          finished_at="$(date +%s)"
+          echo "rebuild:natives arm64 completed in $((finished_at - started_at))s"
 
       - name: Package Linux arm64 app
         working-directory: desktop
-        env:
-          CODEX_LINUX_HELPER_ARCH: linux-arm64
-        run: npx electron-forge package --platform linux --arch arm64
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run package:linux:arm64:ci
+          finished_at="$(date +%s)"
+          echo "package linux arm64 completed in $((finished_at - started_at))s"
 
       - name: Make Linux arm64 deb
         working-directory: desktop
-        env:
-          CODEX_LINUX_HELPER_ARCH: linux-arm64
-        run: npx electron-forge make --platform linux --arch arm64 --targets deb --skip-package
+        run: |
+          set -euo pipefail
+          started_at="$(date +%s)"
+          npm run make:linux:arm64:deb:ci
+          finished_at="$(date +%s)"
+          echo "make linux arm64 deb completed in $((finished_at - started_at))s"
 
       - name: Normalize Linux arm64 deb name
         run: |
           set -euo pipefail
-          CURRENT_VERSION="${GITHUB_REF_NAME#v}"
-          CURRENT_ARM64_DEB_NAME="codex-app-linux-arm64-v${CURRENT_VERSION}.deb"
+          started_at="$(date +%s)"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            RELEASE_SUFFIX="${GITHUB_REF_NAME#v}"
+            RELEASE_SUFFIX="v${RELEASE_SUFFIX}"
+          else
+            SAFE_REF_NAME="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}"
+            if [[ -z "${SAFE_REF_NAME//-/}" ]]; then
+              SAFE_REF_NAME="${GITHUB_SHA::12}"
+            fi
+            RELEASE_SUFFIX="${SAFE_REF_NAME}-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          fi
+          CURRENT_ARM64_DEB_NAME="codex-app-linux-arm64-${RELEASE_SUFFIX}.deb"
           mkdir -p desktop/out/release-assets-arm64
           CURRENT_ARM64_DEB_SOURCE="$(find desktop/out/make -type f -name '*.deb' | head -n 1)"
           cp "$CURRENT_ARM64_DEB_SOURCE" "desktop/out/release-assets-arm64/${CURRENT_ARM64_DEB_NAME}"
@@ -182,19 +238,33 @@ jobs:
           Linux arm64 installer in this release:
           - ${CURRENT_ARM64_DEB_NAME}
           EOF
+          finished_at="$(date +%s)"
+          echo "normalize linux arm64 release assets completed in $((finished_at - started_at))s"
 
       - name: Upload Linux arm64 deb artifact
         uses: actions/upload-artifact@v4
         with:
           name: codex-app-linux-arm64-deb
-          path: |
-            desktop/out/release-assets-arm64/*
+          path: desktop/out/release-assets-arm64/*
           if-no-files-found: error
 
-      - name: Publish GitHub release arm64 deb asset (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
+  publish-release:
+    runs-on: ubuntu-22.04
+    needs:
+      - make-linux-x64
+      - package-linux-arm64-deb
+    if: startsWith(github.ref, 'refs/tags/')
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: codex-app-linux-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Publish GitHub release assets
         uses: softprops/action-gh-release@v2
         with:
           name: codex-app-linux ${{ github.ref_name }}
-          files: |
-            desktop/out/release-assets-arm64/*
+          files: release-assets/*

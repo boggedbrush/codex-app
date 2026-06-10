@@ -1,0 +1,41 @@
+name: Setup desktop dependencies
+description: Set up Node.js and install desktop npm dependencies with release-build caches.
+
+inputs:
+  working-directory:
+    description: Directory containing the desktop package.json.
+    default: desktop
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: desktop/package-lock.json
+
+    - name: Cache Electron and native build data
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/electron
+          ~/.cache/electron-builder
+          ~/.electron
+          ~/.node-gyp
+          ~/.cache/node-gyp
+          ~/.npm/_prebuilds
+        key: desktop-native-${{ runner.os }}-node22-${{ hashFiles('desktop/package-lock.json') }}
+        restore-keys: |
+          desktop-native-${{ runner.os }}-node22-
+
+    - name: Install desktop dependencies
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        started_at="$(date +%s)"
+        npm ci --prefer-offline --no-audit --fund=false
+        finished_at="$(date +%s)"
+        echo "npm ci completed in $((finished_at - started_at))s"

@@ -1,0 +1,84 @@
+name: Hydrate Linux codex helpers
+description: Install the pinned Codex CLI package for a Linux CPU and copy helper binaries into desktop resources.
+
+inputs:
+  cpu:
+    description: Linux CPU to install from the Codex CLI package, such as x64 or arm64.
+    required: true
+  install-x64-git-shim:
+    description: Also install x64 helpers and copy the x64 rg binary to the arm64 git shim path.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Read Codex CLI version
+      id: codex-version
+      shell: bash
+      run: |
+        set -euo pipefail
+        CODEX_CLI_VERSION="$(node -p "require('./desktop/package.json').codexCliVersion")"
+        test -n "${CODEX_CLI_VERSION}"
+        echo "version=${CODEX_CLI_VERSION}" >> "${GITHUB_OUTPUT}"
+
+    - name: Cache Codex helper package
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/codex-cli-package/linux-${{ inputs.cpu }}
+        key: codex-helper-${{ runner.os }}-linux-${{ inputs.cpu }}-${{ steps.codex-version.outputs.version }}
+
+    - name: Install and copy requested helpers
+      shell: bash
+      env:
+        CODEX_CLI_VERSION: ${{ steps.codex-version.outputs.version }}
+        TARGET_CPU: ${{ inputs.cpu }}
+      run: |
+        set -euo pipefail
+        started_at="$(date +%s)"
+        target_arch="linux-${TARGET_CPU}"
+        package_root="${HOME}/.cache/codex-cli-package/${target_arch}"
+        mkdir -p "${package_root}"
+        if ! test -d "${package_root}/node_modules/@openai/codex"; then
+          npm install --prefix "${package_root}" --os=linux --cpu="${TARGET_CPU}" "@openai/codex@${CODEX_CLI_VERSION}"
+        fi
+        codex_binary="$(find "${package_root}/node_modules" -path '*/vendor/*/bin/codex' -type f | head -n 1)"
+        rg_binary="$(find "${package_root}/node_modules" -path '*/vendor/*/codex-path/rg' -type f | head -n 1)"
+        test -n "${codex_binary}"
+        test -n "${rg_binary}"
+        mkdir -p "desktop/resources/bin/${target_arch}"
+        install -m 0755 "${codex_binary}" "desktop/resources/bin/${target_arch}/codex"
+        install -m 0755 "${rg_binary}" "desktop/resources/bin/${target_arch}/rg"
+        finished_at="$(date +%s)"
+        echo "hydrate ${target_arch} helpers completed in $((finished_at - started_at))s"
+
+    - name: Cache x64 helper package for arm64 shim
+      if: inputs.install-x64-git-shim == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/codex-cli-package/linux-x64
+        key: codex-helper-${{ runner.os }}-linux-x64-${{ steps.codex-version.outputs.version }}
+
+    - name: Install x64 helpers for arm64 git shim
+      if: inputs.install-x64-git-shim == 'true'
+      shell: bash
+      env:
+        CODEX_CLI_VERSION: ${{ steps.codex-version.outputs.version }}
+      run: |
+        set -euo pipefail
+        started_at="$(date +%s)"
+        package_root="${HOME}/.cache/codex-cli-package/linux-x64"
+        mkdir -p "${package_root}"
+        if ! test -d "${package_root}/node_modules/@openai/codex"; then
+          npm install --prefix "${package_root}" --os=linux --cpu=x64 "@openai/codex@${CODEX_CLI_VERSION}"
+        fi
+        codex_binary="$(find "${package_root}/node_modules" -path '*/vendor/*/bin/codex' -type f | head -n 1)"
+        rg_binary="$(find "${package_root}/node_modules" -path '*/vendor/*/codex-path/rg' -type f | head -n 1)"
+        test -n "${codex_binary}"
+        test -n "${rg_binary}"
+        mkdir -p desktop/resources/bin/linux-x64
+        mkdir -p desktop/resources/bin/linux-arm64
+        install -m 0755 "${codex_binary}" desktop/resources/bin/linux-x64/codex
+        install -m 0755 "${rg_binary}" desktop/resources/bin/linux-x64/rg
+        install -m 0755 "${rg_binary}" desktop/resources/bin/linux-arm64/git
+        finished_at="$(date +%s)"
+        echo "hydrate x64 helpers for arm64 git shim completed in $((finished_at - started_at))s"

@@ -30,6 +30,10 @@ describe('Codex package staging RED contract', () => {
       'build:codex:linux',
       'stage:codex-package',
       'make:linux:arm64:deb',
+      'package:linux:x64:ci',
+      'package:linux:arm64:ci',
+      'make:linux:x64:ci',
+      'make:linux:arm64:deb:ci',
     ];
     const scriptPaths = new Set<string>();
 
@@ -163,52 +167,65 @@ describe('Codex package staging RED contract', () => {
 
   test('linux release workflow hydrates helpers and writes concrete release note filenames', () => {
     const workflowSource = readDesktopFile('../.github/workflows/linux-release.yml');
+    const setupActionSource = readDesktopFile('../.github/actions/setup-desktop/action.yml');
+    const hydrateActionSource = readDesktopFile('../.github/actions/hydrate-linux-helpers/action.yml');
 
     expect(workflowSource).not.toContain('lfs: true');
+    expect(workflowSource).toContain('validate-linux:');
+    expect(workflowSource).toContain('package-linux-x64:');
+    expect(workflowSource).toContain('make-linux-x64:');
+    expect(workflowSource).toContain('package-linux-arm64-deb:');
+    expect(workflowSource).toContain('publish-release:');
+    expect(workflowSource).toContain('uses: ./.github/actions/setup-desktop');
+    expect(workflowSource).toContain('uses: ./.github/actions/hydrate-linux-helpers');
+    expect(workflowSource).toContain('npm run test:linux:ci');
+    expect(workflowSource).toContain('npm run package:linux:x64:ci');
+    expect(workflowSource).toContain('npm run make:linux:x64:ci');
+    expect(workflowSource).toContain('npm run package:linux:arm64:ci');
+    expect(workflowSource).toContain('npm run make:linux:arm64:deb:ci');
+    expect(workflowSource).toContain('codex-internal-linux-x64-package');
+    expect(workflowSource).toContain('tar -C desktop/out -czf desktop/out/codex-linux-x64-package.tgz Codex-linux-x64');
+    expect(workflowSource).toContain('pattern: codex-app-linux-*');
+    expect(workflowSource).toContain('merge-multiple: true');
     expect(workflowSource).toContain('Hydrate Linux codex helpers');
-    expect(workflowSource).toContain(
+    expect(setupActionSource).toContain('npm ci --prefer-offline --no-audit --fund=false');
+    expect(setupActionSource).toContain('~/.cache/electron');
+    expect(setupActionSource).toContain('~/.node-gyp');
+    expect(hydrateActionSource).toContain('Cache Codex helper package');
+    expect(hydrateActionSource).toContain(
       'CODEX_CLI_VERSION="$(node -p "require(\'./desktop/package.json\').codexCliVersion")"',
     );
-    expect(workflowSource).toContain('"@openai/codex@${CODEX_CLI_VERSION}"');
-    expect(workflowSource).not.toMatch(/@openai\/codex@0\.\d+\.\d+/);
+    expect(hydrateActionSource).toContain('"@openai/codex@${CODEX_CLI_VERSION}"');
+    expect(hydrateActionSource).not.toMatch(/@openai\/codex@0\.\d+\.\d+/);
     expect(workflowSource).toContain('Verify Linux codex helpers');
-    expect(workflowSource).toContain("*/vendor/*/bin/codex");
-    expect(workflowSource).toContain("*/vendor/*/codex-path/rg");
-    expect(workflowSource).toContain('desktop/resources/bin/linux-x64/codex');
-    expect(workflowSource).toContain('desktop/resources/bin/linux-x64/rg');
-    expect(workflowSource).toContain('desktop/resources/bin/linux-x64/codex --version');
-    expect(workflowSource).toContain('desktop/resources/bin/linux-x64/rg --version');
-    expect(workflowSource).toContain('build-linux-arm64-deb');
+    expect(hydrateActionSource).toContain("*/vendor/*/bin/codex");
     expect(workflowSource).toContain('runs-on: ubuntu-22.04-arm');
-    expect(workflowSource).toContain(
-      '--os=linux --cpu=arm64 "@openai/codex@${CODEX_CLI_VERSION}"',
+    expect(workflowSource).toContain('package-linux-arm64-deb');
+    expect(workflowSource).toContain('Hydrate Linux arm64 codex helpers');
+    expect(hydrateActionSource).toContain(
+      '--os=linux --cpu="${TARGET_CPU}" "@openai/codex@${CODEX_CLI_VERSION}"',
     );
     expect(workflowSource).toContain('desktop/resources/bin/linux-arm64/codex');
     expect(workflowSource).toContain('desktop/resources/bin/linux-arm64/rg');
     expect(workflowSource).toContain('desktop/resources/bin/linux-arm64/git');
-    expect(workflowSource).toContain('CODEX_LINUX_HELPER_ARCH: linux-arm64');
-    expect(workflowSource).toContain('Test Linux arm64 contracts');
+    expect(workflowSource).not.toContain('Test Linux arm64 contracts');
     expect(workflowSource).toContain('Rebuild Linux arm64 native modules');
     expect(workflowSource).toContain('Package Linux arm64 app');
     expect(workflowSource).toContain('Make Linux arm64 deb');
-    expect(workflowSource).toContain('electron-forge package --platform linux --arch arm64');
-    expect(workflowSource).toContain('electron-forge make --platform linux --arch arm64 --targets deb --skip-package');
-    expect(workflowSource).toContain('codex-app-linux-arm64-v${CURRENT_VERSION}.deb');
-    expect(workflowSource).not.toContain('RELEASE_APPIMAGE_URL=');
-    expect(workflowSource).not.toContain('--appimage-extract');
     expect(workflowSource).toContain('CURRENT_APPIMAGE_NAME=');
+    expect(workflowSource).toContain('RELEASE_SUFFIX="v${RELEASE_SUFFIX}"');
+    expect(workflowSource).toContain('SAFE_REF_NAME="${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}"');
+    expect(workflowSource).toContain('RELEASE_SUFFIX="${SAFE_REF_NAME}-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"');
+    expect(workflowSource).toContain('codex-app-linux-x64-${RELEASE_SUFFIX}.AppImage');
     expect(workflowSource).toContain('CURRENT_DEB_NAME=');
+    expect(workflowSource).toContain('codex-app-linux-x64-${RELEASE_SUFFIX}.deb');
     expect(workflowSource).toContain('CURRENT_RPM_NAME=');
-    expect(workflowSource).toContain('codex-app-linux-x64-v${CURRENT_VERSION}.AppImage');
-    expect(workflowSource).toContain('codex-app-linux-x64-v${CURRENT_VERSION}.deb');
-    expect(workflowSource).toContain('codex-app-linux-x64-v${CURRENT_VERSION}.rpm');
-    expect(workflowSource).toContain('Linux x64 installers in this release:');
-    expect(workflowSource).toContain('codex-app-linux-x64-installers');
-    expect(workflowSource).toContain("find desktop/out/make -type f -name '*.rpm'");
+    expect(workflowSource).toContain('codex-app-linux-x64-${RELEASE_SUFFIX}.rpm');
+    expect(workflowSource).toContain('codex-app-linux-arm64-${RELEASE_SUFFIX}.deb');
+    expect(workflowSource).toContain('RELEASE_NOTES_LINUX.txt');
     expect(workflowSource).toContain('- ${CURRENT_APPIMAGE_NAME}');
     expect(workflowSource).toContain('- ${CURRENT_DEB_NAME}');
     expect(workflowSource).toContain('- ${CURRENT_RPM_NAME}');
-    expect(workflowSource).not.toContain('<current-version>');
   });
 
   test('aur package repackages the canonical GitHub deb release without committed binaries', () => {

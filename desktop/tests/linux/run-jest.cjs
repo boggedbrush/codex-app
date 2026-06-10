@@ -5,7 +5,7 @@ const jestBin = require.resolve('jest/bin/jest');
 
 const result = spawnSync(
   process.execPath,
-  [jestBin, '--config', './jest.config.cjs', ...forwardedArgs],
+  ['--experimental-vm-modules', jestBin, '--config', './jest.config.cjs', ...forwardedArgs],
   {
     cwd: __dirname + '/../..',
     stdio: 'inherit',
